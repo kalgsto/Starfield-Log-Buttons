@@ -1,0 +1,84 @@
+{
+    "name": "starfield-log-buttons",
+    "displayName": "Starfield Log Buttons",
+    "version": "1.1.0",
+    "publisher": "fearthereaper",
+    "description": "Portable Papyrus log filters for Starfield with auto-scrolling status-bar buttons, Live/Pause controls, and timestamp navigation.",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/fearthereaper/starfield-log-buttons"
+    },
+    "categories": [
+        "Other"
+    ],
+    "keywords": [
+        "starfield",
+        "papyrus",
+        "logs",
+        "filter",
+        "status bar",
+        "modding",
+        "bethesda"
+    ],
+    "engines": {
+        "vscode": "^1.80.0"
+    },
+    "activationEvents": [
+        "onStartupFinished"
+    ],
+    "main": "./extension.js",
+    "contributes": {
+        "configuration": {
+            "title": "Starfield Log Buttons",
+            "properties": {
+                "starfieldLogButtons.logDirectory": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Folder containing Papyrus.0.log. Leave blank to use the standard Starfield Documents folder."
+                },
+                "starfieldLogButtons.customFilters": {
+                    "type": "array",
+                    "description": "User-defined Starfield Papyrus log filters.",
+                    "default": [],
+                    "items": {
+                        "type": "object",
+                        "required": ["id", "name", "criteria"],
+                        "properties": {
+                            "id": { "type": "string" },
+                            "name": { "type": "string" },
+                            "criteria": { "type": "string" },
+                            "color": { "type": "string" }
+                        }
+                    }
+                }
+            }
+        },
+        "commands": [
+            {
+                "command": "starfieldLogButtons.manageFilters",
+                "title": "Starfield: Manage Custom Log Filters"
+            },
+            {
+                "command": "starfieldLogButtons.toggleLivePause",
+                "title": "Starfield: Toggle Live/Pause Autoscroll"
+            },
+            {
+                "command": "starfieldLogButtons.error",
+                "title": "Starfield: Open Error Filtered Log"
+            },
+            {
+                "command": "starfieldLogButtons.warning",
+                "title": "Starfield: Open Warning Filtered Log"
+            },
+            {
+                "command": "starfieldLogButtons.chooseLogDirectory",
+                "title": "Starfield: Choose Papyrus Log Folder"
+            },
+            {
+                "command": "starfieldLogButtons.jumpToLog",
+                "title": "Starfield: Jump to Timestamp in Papyrus.0.log"
+            }
+        ]
+    }
+}

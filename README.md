@@ -33,10 +33,10 @@ VS Code extension that live streams and auto-scrolls your Starfield `Papyrus.0.l
 
 ### Option A: Install from `.vsix` Package (Recommended)
 
-1. Download the `starfield-log-buttons-1.1.0.vsix` file from the repository releases
+1. Download the `starfield-log-buttons-1.1.1.vsix` file from the repository releases
 2. In VS Code, open the Extensions view (`Ctrl+Shift+X`)
 3. Click the `...` menu in the top-right corner of the Extensions panel, select **Install from VSIX...**
-4. Select `starfield-log-buttons-1.1.0.vsix`
+4. Select `starfield-log-buttons-1.1.1.vsix`
 
 ### Option B: Install from GitHub Repository Source
 

@@ -141,11 +141,36 @@ class LogDocumentLinkProvider {
     }
 }
 
+function expandPath(inputPath) {
+    if (!inputPath) {
+        return "";
+    }
+    let expanded = inputPath.replace(/%([^%]+)%/g, (_, name) => {
+        const upper = name.toUpperCase();
+        if (upper === "USER") {
+            return process.env.USERPROFILE || process.env.HOME || os.homedir();
+        }
+        return process.env[name] || process.env[upper] || `%${name}%`;
+    });
+    if (expanded.startsWith("~")) {
+        expanded = path.join(os.homedir(), expanded.slice(1));
+    }
+    return path.normalize(expanded);
+}
+
 function getLogDirectory() {
     const configuredDirectory = vscode.workspace
         .getConfiguration("starfieldLogButtons")
         .get("logDirectory", "");
-    return configuredDirectory.trim() || path.join(
+    const raw = configuredDirectory.trim();
+    if (raw) {
+        const expanded = expandPath(raw);
+        if (!fs.existsSync(path.join(expanded, LOG_FILE)) && fs.existsSync(path.join(expanded, "Script", LOG_FILE))) {
+            return path.join(expanded, "Script");
+        }
+        return expanded;
+    }
+    return path.join(
         os.homedir(),
         "Documents",
         "My Games",

@@ -1,9 +1,16 @@
 const vscode = require("vscode");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
+const {
+    expandPath,
+    resolveDefaultLogDirectory,
+    lineMatchesMarker,
+    IncrementalLogReader
+} = require("./lib/logTailer");
 
 const LOG_FILE = "Papyrus.0.log";
+const POLL_INTERVAL_MS = 500;
+
 let customFilterDisposables = [];
 let statusBarItems = [];
 let livePauseStatusBarItem = null;
@@ -11,23 +18,26 @@ let isAutoscrollEnabled = true;
 const liveViews = new Map();
 const lastProgrammaticScrollTime = new Map();
 
-// Color palette for automatically assigning distinct, vibrant colors to custom filters
+let sharedPollTimer = null;
+let sharedReader = new IncrementalLogReader();
+let sharedLogPath = "";
+
 const DEFAULT_FILTER_COLORS = ["#ff5555", "#ffd93d"];
 const CUSTOM_FILTER_PALETTE = [
-    "#50fa7b", // Mint Green
-    "#8be9fd", // Sky Cyan
-    "#bd93f9", // Purple / Lavender
-    "#ff79c6", // Pink / Magenta
-    "#59c2ff", // Vivid Blue
-    "#ff9e64", // Peach / Tangerine
-    "#4ee5c2", // Teal / Turquoise
-    "#b3e635", // Lime Green
-    "#bb9af7", // Orchid
-    "#7dcfff", // Ice Blue
-    "#e1acff", // Light Violet
-    "#ff8a65", // Coral Orange
-    "#2ac3de", // Cyan Blue
-    "#7aa2f7"  // Cornflower Blue
+    "#50fa7b",
+    "#8be9fd",
+    "#bd93f9",
+    "#ff79c6",
+    "#59c2ff",
+    "#ff9e64",
+    "#4ee5c2",
+    "#b3e635",
+    "#bb9af7",
+    "#7dcfff",
+    "#e1acff",
+    "#ff8a65",
+    "#2ac3de",
+    "#7aa2f7"
 ];
 
 function assignUniqueColor(existingFilters) {
@@ -59,6 +69,19 @@ class LiveLogProvider {
     update(uri, content) {
         this.contents.set(uri.toString(), content);
         this.emitter.fire(uri);
+    }
+
+    delete(uri) {
+        this.contents.delete(uri.toString());
+    }
+
+    clear() {
+        this.contents.clear();
+    }
+
+    dispose() {
+        this.contents.clear();
+        this.emitter.dispose();
     }
 }
 
@@ -141,23 +164,6 @@ class LogDocumentLinkProvider {
     }
 }
 
-function expandPath(inputPath) {
-    if (!inputPath) {
-        return "";
-    }
-    let expanded = inputPath.replace(/%([^%]+)%/g, (_, name) => {
-        const upper = name.toUpperCase();
-        if (upper === "USER") {
-            return process.env.USERPROFILE || process.env.HOME || os.homedir();
-        }
-        return process.env[name] || process.env[upper] || `%${name}%`;
-    });
-    if (expanded.startsWith("~")) {
-        expanded = path.join(os.homedir(), expanded.slice(1));
-    }
-    return path.normalize(expanded);
-}
-
 function getLogDirectory() {
     const configuredDirectory = vscode.workspace
         .getConfiguration("starfieldLogButtons")
@@ -170,34 +176,7 @@ function getLogDirectory() {
         }
         return expanded;
     }
-    return path.join(
-        os.homedir(),
-        "Documents",
-        "My Games",
-        "Starfield",
-        "Logs",
-        "Script"
-    );
-}
-
-function readLogDelta(logPath, session) {
-    if (!fs.existsSync(logPath)) {
-        return { exists: false, content: "", newLines: [] };
-    }
-    const stat = fs.statSync(logPath);
-    if (session.lastMtime === stat.mtimeMs && session.lastSize === stat.size) {
-        return { exists: true, content: session.lastContent, newLines: [] };
-    }
-    session.lastMtime = stat.mtimeMs;
-    session.lastSize = stat.size;
-
-    const content = fs.readFileSync(logPath, "utf8");
-    const delta = (session.lastContent && content.startsWith(session.lastContent))
-        ? content.slice(session.lastContent.length)
-        : content;
-    const isReset = session.lastContent && !content.startsWith(session.lastContent);
-    const newLines = delta.split(/\r?\n/);
-    return { exists: true, content, newLines, isReset };
+    return resolveDefaultLogDirectory();
 }
 
 function isLogDocument(doc) {
@@ -208,10 +187,7 @@ function isLogDocument(doc) {
         return true;
     }
     const fileName = doc.fileName || "";
-    if (path.basename(fileName).toLowerCase() === LOG_FILE.toLowerCase()) {
-        return true;
-    }
-    return false;
+    return path.basename(fileName).toLowerCase() === LOG_FILE.toLowerCase();
 }
 
 function scrollEditorToBottom(editor) {
@@ -282,13 +258,6 @@ function setAutoscrollEnabled(enabled) {
 
 function toggleAutoscroll() {
     setAutoscrollEnabled(!isAutoscrollEnabled);
-}
-
-function lineMatchesMarker(line, marker) {
-    if (!marker) {
-        return true;
-    }
-    return line.toLowerCase().includes(marker.toLowerCase());
 }
 
 async function jumpToLog(arg) {
@@ -369,56 +338,114 @@ async function jumpToLog(arg) {
     }
 }
 
-async function updateLiveView(session, initial) {
-    const logDirectory = getLogDirectory();
-    const logPath = path.join(logDirectory, LOG_FILE);
-    const { exists, content, newLines, isReset } = readLogDelta(logPath, session);
-    if (!exists) {
-        if (initial) {
-            void vscode.window.showErrorMessage(`Papyrus.0.log not found in ${logDirectory}`);
-        }
-        return false;
-    }
-    session.lastContent = content;
+function applyLinesToSession(session, lines, isReset, forceUpdate) {
     if (isReset) {
         session.content = "";
     }
-    const matchingLines = newLines.filter(line => lineMatchesMarker(line, session.marker));
-    if (matchingLines.length === 0 && !initial && !isReset) {
-        return true;
+    const matchingLines = lines.filter(line => lineMatchesMarker(line, session.marker));
+    if (matchingLines.length === 0 && !forceUpdate && !isReset) {
+        return;
     }
-    if (matchingLines.length > 0 || isReset) {
-        if (matchingLines.length > 0) {
-            session.content += `${matchingLines.join("\r\n")}\r\n`;
-        }
-        liveLogProvider.update(session.uri, session.content);
-        updateDecorationsForUri(session.uri);
-        if (isAutoscrollEnabled && matchingLines.length > 0) {
-            setTimeout(() => revealLiveLog(session.uri, matchingLines.length), 0);
-        }
+    if (matchingLines.length > 0) {
+        session.content += `${matchingLines.join("\r\n")}\r\n`;
     }
-    return true;
+    liveLogProvider.update(session.uri, session.content);
+    updateDecorationsForUri(session.uri);
+    if (isAutoscrollEnabled && matchingLines.length > 0) {
+        setTimeout(() => revealLiveLog(session.uri, matchingLines.length), 0);
+    }
+}
+
+function pollSharedLog() {
+    if (liveViews.size === 0) {
+        stopSharedPoller();
+        return;
+    }
+    const logDirectory = getLogDirectory();
+    const logPath = path.join(logDirectory, LOG_FILE);
+    let pathChanged = false;
+    if (sharedLogPath !== logPath) {
+        sharedLogPath = logPath;
+        sharedReader.reset();
+        pathChanged = true;
+    }
+
+    let result;
+    try {
+        result = sharedReader.poll(logPath);
+    } catch (_) {
+        return;
+    }
+
+    if (!result.exists) {
+        return;
+    }
+
+    const isReset = result.isReset || pathChanged;
+    if (!isReset && result.lines.length === 0) {
+        return;
+    }
+
+    for (const session of liveViews.values()) {
+        applyLinesToSession(session, result.lines, isReset, false);
+    }
+}
+
+function startSharedPoller() {
+    if (!sharedPollTimer && liveViews.size > 0) {
+        sharedPollTimer = setInterval(pollSharedLog, POLL_INTERVAL_MS);
+    }
+}
+
+function stopSharedPoller() {
+    if (sharedPollTimer) {
+        clearInterval(sharedPollTimer);
+        sharedPollTimer = null;
+    }
+    sharedReader.reset();
+    sharedLogPath = "";
 }
 
 async function openFilteredLog(label, marker) {
+    const logDirectory = getLogDirectory();
+    const logPath = path.join(logDirectory, LOG_FILE);
+
     const uri = vscode.Uri.parse(
         `starfield-log:${encodeURIComponent(`${label}-${Date.now()}`)}.log`
     );
     const session = {
         uri,
         marker,
-        content: "",
-        lastContent: "",
-        lastSize: -1,
-        lastMtime: -1,
-        timer: null
+        content: ""
     };
-    liveViews.set(uri.toString(), session);
-    lastProgrammaticScrollTime.set(uri.toString(), Date.now() + 1000);
-    if (!await updateLiveView(session, true)) {
-        liveViews.delete(uri.toString());
+
+    let initialResult;
+    const initialReader = new IncrementalLogReader();
+
+    if (liveViews.size > 0 && sharedLogPath === logPath) {
+        pollSharedLog();
+        initialResult = initialReader.poll(logPath, sharedReader.offset);
+    } else {
+        initialResult = initialReader.poll(logPath);
+        if (initialResult.exists) {
+            sharedLogPath = logPath;
+            sharedReader = initialReader;
+        }
+    }
+
+    if (!initialResult.exists) {
+        void vscode.window.showErrorMessage(`Papyrus.0.log not found in ${logDirectory}`);
         return;
     }
+
+    liveViews.set(uri.toString(), session);
+    lastProgrammaticScrollTime.set(uri.toString(), Date.now() + 1000);
+    applyLinesToSession(session, initialResult.lines, true, true);
+
+    if (liveViews.size === 1) {
+        startSharedPoller();
+    }
+
     const document = await vscode.workspace.openTextDocument(uri);
     const editor = await vscode.window.showTextDocument(document, { preview: false });
     if (editor) {
@@ -428,9 +455,6 @@ async function openFilteredLog(label, marker) {
             setTimeout(() => scrollEditorToBottom(editor), 100);
         }
     }
-    session.timer = setInterval(() => {
-        void updateLiveView(session, false);
-    }, 500);
 }
 
 function getCustomFilters() {
@@ -441,7 +465,15 @@ function commandIdForFilter(id) {
     return `starfieldLogButtons.customFilter.${id}`;
 }
 
-function registerCustomFilters(context) {
+function disposeDynamicResources() {
+    statusBarItems.forEach(item => item.dispose());
+    statusBarItems = [];
+    livePauseStatusBarItem = null;
+    customFilterDisposables.forEach(d => d.dispose());
+    customFilterDisposables = [];
+}
+
+function registerCustomFilters() {
     customFilterDisposables.forEach(disposable => disposable.dispose());
     customFilterDisposables = [];
     for (const filter of getCustomFilters()) {
@@ -452,20 +484,13 @@ function registerCustomFilters(context) {
             )
         );
     }
-    context.subscriptions.push(...customFilterDisposables);
 }
 
-function refreshStatusBarItems(context) {
+function refreshStatusBarItems() {
     statusBarItems.forEach(item => item.dispose());
     statusBarItems = [];
     livePauseStatusBarItem = null;
 
-    // Status bar button hierarchy:
-    // Manage Filters: Leftmost (1000)
-    // Live / Pause: Immediately to the right of Manage Filters (995)
-    // Error: (990)
-    // Warning: (980)
-    // Custom Filters: (970, 960, ...)
     const manageFiltersItem = vscode.window.createStatusBarItem(
         vscode.StatusBarAlignment.Left,
         1000
@@ -475,7 +500,6 @@ function refreshStatusBarItems(context) {
     manageFiltersItem.command = "starfieldLogButtons.manageFilters";
     manageFiltersItem.show();
     statusBarItems.push(manageFiltersItem);
-    context.subscriptions.push(manageFiltersItem);
 
     livePauseStatusBarItem = vscode.window.createStatusBarItem(
         vscode.StatusBarAlignment.Left,
@@ -485,7 +509,6 @@ function refreshStatusBarItems(context) {
     updateLivePauseButton();
     livePauseStatusBarItem.show();
     statusBarItems.push(livePauseStatusBarItem);
-    context.subscriptions.push(livePauseStatusBarItem);
 
     const standardButtons = [
         {
@@ -515,7 +538,6 @@ function refreshStatusBarItems(context) {
         item.color = btn.color;
         item.show();
         statusBarItems.push(item);
-        context.subscriptions.push(item);
     });
 
     const customFilters = getCustomFilters();
@@ -531,7 +553,6 @@ function refreshStatusBarItems(context) {
         item.color = color;
         item.show();
         statusBarItems.push(item);
-        context.subscriptions.push(item);
     });
 }
 
@@ -543,7 +564,7 @@ async function saveCustomFilters(filters) {
     );
 }
 
-async function manageFilters(context) {
+async function manageFilters() {
     const filters = getCustomFilters();
     const action = await vscode.window.showQuickPick(
         ["Add a custom filter", ...(filters.length ? ["Remove a custom filter"] : [])],
@@ -574,8 +595,8 @@ async function manageFilters(context) {
         const color = assignUniqueColor(filters);
         const filter = { id, name: name.trim(), criteria, color };
         await saveCustomFilters([...filters, filter]);
-        registerCustomFilters(context);
-        refreshStatusBarItems(context);
+        registerCustomFilters();
+        refreshStatusBarItems();
         void vscode.window.showInformationMessage(`Added filter "${filter.name}".`);
         return;
     }
@@ -593,8 +614,8 @@ async function manageFilters(context) {
         return;
     }
     await saveCustomFilters(filters.filter(filter => filter.id !== selected.filter.id));
-    registerCustomFilters(context);
-    refreshStatusBarItems(context);
+    registerCustomFilters();
+    refreshStatusBarItems();
     void vscode.window.showInformationMessage(`Removed filter "${selected.filter.name}".`);
 }
 
@@ -627,12 +648,12 @@ function activate(context) {
         vscode.workspace.onDidCloseTextDocument(doc => {
             const uriStr = doc.uri.toString();
             if (liveViews.has(uriStr)) {
-                const session = liveViews.get(uriStr);
-                if (session && session.timer) {
-                    clearInterval(session.timer);
-                }
                 liveViews.delete(uriStr);
+                if (liveViews.size === 0) {
+                    stopSharedPoller();
+                }
             }
+            liveLogProvider.delete(doc.uri);
             lastProgrammaticScrollTime.delete(uriStr);
         }),
         vscode.window.onDidChangeTextEditorVisibleRanges(event => {
@@ -650,36 +671,9 @@ function activate(context) {
             const lastVisibleLine = Math.max(...event.visibleRanges.map(r => r.end.line));
             const docLastLine = event.textEditor.document.lineCount - 1;
 
-            // User manually scrolled up away from bottom -> Pause autoscroll
             if (lastVisibleLine < docLastLine - 3) {
                 if (isAutoscrollEnabled) {
                     setAutoscrollEnabled(false);
-                }
-            }
-        }),
-        vscode.window.onDidChangeTextEditorSelection(event => {
-            if (event.textEditor.document.uri.scheme !== "starfield-log") {
-                return;
-            }
-            if (event.kind !== vscode.TextEditorSelectionChangeKind.Mouse) {
-                return;
-            }
-            if (event.selections.length !== 1 || !event.selections[0].isEmpty) {
-                return;
-            }
-            const pos = event.selections[0].active;
-            const lineText = event.textEditor.document.lineAt(pos.line).text;
-            const timestampRegex = /^\s*\[([^\]]*\d{1,2}:\d{2}:\d{2}[^\]]*)\]/;
-            const match = timestampRegex.exec(lineText);
-            if (match) {
-                const startCol = lineText.indexOf("[");
-                const endCol = lineText.indexOf("]", startCol) + 1;
-                if (pos.character >= startCol && pos.character <= endCol) {
-                    const timestamp = match[1];
-                    void jumpToLog({
-                        timestamp: `[${timestamp}]`,
-                        lineText
-                    });
                 }
             }
         }),
@@ -696,23 +690,22 @@ function activate(context) {
             }
         }),
         new vscode.Disposable(() => {
-            liveViews.forEach(session => {
-                if (session.timer) {
-                    clearInterval(session.timer);
-                }
-            });
+            stopSharedPoller();
             liveViews.clear();
+            liveLogProvider.clear();
+            disposeDynamicResources();
+            lastProgrammaticScrollTime.clear();
         })
     );
 
-    registerCustomFilters(context);
-    refreshStatusBarItems(context);
+    registerCustomFilters();
+    refreshStatusBarItems();
 
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration(event => {
             if (event.affectsConfiguration("starfieldLogButtons.customFilters")) {
-                registerCustomFilters(context);
-                refreshStatusBarItems(context);
+                registerCustomFilters();
+                refreshStatusBarItems();
             }
         })
     );
@@ -720,7 +713,7 @@ function activate(context) {
     context.subscriptions.push(
         vscode.commands.registerCommand("starfieldLogButtons.error", () => openFilteredLog("Error", "error:")),
         vscode.commands.registerCommand("starfieldLogButtons.warning", () => openFilteredLog("Warning", "warning")),
-        vscode.commands.registerCommand("starfieldLogButtons.manageFilters", () => manageFilters(context)),
+        vscode.commands.registerCommand("starfieldLogButtons.manageFilters", manageFilters),
         vscode.commands.registerCommand("starfieldLogButtons.chooseLogDirectory", chooseLogDirectory),
         vscode.commands.registerCommand("starfieldLogButtons.toggleLivePause", toggleAutoscroll),
         vscode.commands.registerCommand("starfieldLogButtons.jumpToLog", jumpToLog)
@@ -728,17 +721,10 @@ function activate(context) {
 }
 
 function deactivate() {
-    liveViews.forEach(session => {
-        if (session.timer) {
-            clearInterval(session.timer);
-        }
-    });
+    stopSharedPoller();
     liveViews.clear();
-    statusBarItems.forEach(item => item.dispose());
-    statusBarItems = [];
-    livePauseStatusBarItem = null;
-    customFilterDisposables.forEach(d => d.dispose());
-    customFilterDisposables = [];
+    liveLogProvider.clear();
+    disposeDynamicResources();
     lastProgrammaticScrollTime.clear();
     timestampDecorationType.dispose();
 }

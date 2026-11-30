@@ -8,25 +8,25 @@ VS Code extension that live streams and auto-scrolls your Starfield `Papyrus.0.l
 ## Features
 
 - **Manage Filters & Live/Pause Controls**:
-  - **Manage Filters** button justifies to the left of your status bar
-  - **Live/Pause** next to Manage Filters, toggle which displays current autoscroll status (`$(play) Live` or `$(debug-pause) Paused`)
-  - Scrolling up in any view automatically pauses autoscroll so you can inspect logs without being slammed viciously to the bottom
-  - Clicking the **Live/Pause** button toggles autoscroll snaps the view back to the bottom when switched to Live
+  - **Manage Filters** button sits on the left of your status bar
+  - **Live/Pause** toggle sits next to Manage Filters and displays current autoscroll status (`$(play) Live` or `$(debug-pause) Paused`)
+  - Scrolling up in any view automatically pauses autoscroll so you can inspect log entries without losing your place
+  - Clicking the **Live/Pause** button resumes autoscroll and jumps the view back to the bottom
 - **Clickable Timestamp Hyperlinks**:
-  - Timestamps in filtered views (e.g. `[12:34:56]`) are clickable links- woot!
-  - Clicking a timestamp opens `Papyrus.0.log` directly and jumps to that exact line and timestamp in the full log
+  - Timestamps in filtered views (e.g. `[12:34:56]`) render as clickable document links
+  - Clicking a timestamp opens `Papyrus.0.log` and jumps to that exact line and timestamp in the full log
 - **Default Filters**:
-  - **Error**: Opens a live view showing all lines with `error:`
-  - **Warning**: Opens a live view showing all lines with `warning`
+  - **Error**: Opens a live view showing all lines containing `error:`
+  - **Warning**: Opens a live view showing all lines containing `warning`
 - **Dynamic Custom Filters**:
-  - Add custom log filter searches (e.g. `YourMod`, `OtherDudesMod`, mod tags, script names)
-  - Added custom filters automatically get a shiny **unique color** on the status bar
-- **Live Streaming & Auto-Scrolling**:
-  - Filtered views load existing lines from `Papyrus.0.log`
-  - After opening, `Papyrus.0.log` is polled every 500ms; new matching lines are streamed in real time and automatically scrolled to the bottom
+  - Add custom log filter searches (e.g. mod tags or script names)
+  - Added custom filters automatically receive a distinct color on the status bar
+- **Incremental Live Streaming & Auto-Scrolling**:
+  - Filtered views load existing matching lines from `Papyrus.0.log`
+  - A single shared byte-offset poller tails newly appended bytes every 500ms and fans matching lines out to all open filter views with zero idle polling when no filter tabs are open
 - **Portable**:
-  - Resolves `%USERPROFILE%\Documents\My Games\Starfield\Logs\Script` with your username and drive
-  - You can set a custom log folder by using the **Starfield: Choose Papyrus Log Folder** command or `starfieldLogButtons.logDirectory` setting
+  - Automatically resolves `%USERPROFILE%\Documents\My Games\Starfield\Logs\Script` and falls back to OneDrive-redirected Documents folders on Windows
+  - Configure a custom log folder via **Starfield: Choose Papyrus Log Folder** or the `starfieldLogButtons.logDirectory` setting
 
 ---
 
@@ -34,10 +34,10 @@ VS Code extension that live streams and auto-scrolls your Starfield `Papyrus.0.l
 
 ### Option A: Install from `.vsix` Package (Recommended)
 
-1. Download the `starfield-log-buttons-1.1.1.vsix` file from the repository releases
+1. Download **`starfield-log-buttons-1.2.0.vsix`** from the [Releases](https://github.com/kalgsto/Starfield-Log-Buttons/releases) page
 2. In VS Code, open the Extensions view (`Ctrl+Shift+X`)
-3. Click the `...` menu in the top-right corner of the Extensions panel, select **Install from VSIX...**
-4. Select `starfield-log-buttons-1.1.1.vsix`
+3. Click the `...` menu in the top-right corner of the Extensions panel and select **Install from VSIX...**
+4. Select `starfield-log-buttons-1.2.0.vsix`
 
 ### Option B: Install from GitHub Repository Source
 
@@ -52,22 +52,20 @@ VS Code extension that live streams and auto-scrolls your Starfield `Papyrus.0.l
 1. Click any filter button in the status bar (**Error**, **Warning**, or your custom buttons)
 2. A virtual log view tab (`starfield-log:...`) opens showing filtered log lines
 3. As Starfield writes new lines to `Papyrus.0.log`, matching lines appear in real time and the editor auto-scrolls
-4. **Click any timestamp** (e.g. `[01:23:45]`) to jump straight to that line inside `Papyrus.0.log`.
-5. **Scroll up** at any time to pause autoscroll. Click the **Live/Pause** button on the status bar to resume live streaming and snap back to reality. Err, to the bottom
+4. **Click any timestamp** (e.g. `[01:23:45]`) to jump directly to that line inside `Papyrus.0.log`
+5. **Scroll up** at any time to pause autoscroll; click the **Live/Pause** button on the status bar to resume live streaming and jump back to the bottom
 
 ### Managing Custom Filters
 
 - Click **Manage Filters** on the left side of the status bar
 - Choose **Add a custom filter**:
-  - Enter the button label (e.g., `YourMod`)
-  - Enter the search text to match (e.g., `YourMod`)
-  - The button is added to the status bar with a unique color, and the button label you entered
-- Choose **Remove a custom filter** to remove a custom filter (shocking, I know!)
+  - Enter the button label (e.g. `MyMod`)
+  - Enter the search text to match (e.g. `[MyMod]`)
+  - The button is added to the status bar with a distinct color
+- Choose **Remove a custom filter** to delete an existing custom filter
 
 ---
 
 ## License
 
 MIT
-
-

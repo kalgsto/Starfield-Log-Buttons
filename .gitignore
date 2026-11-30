@@ -1,5 +1,12 @@
+*.vsix
 node_modules/
 .vscode-test/
+out/
 *.log
-.DS_Store
 Thumbs.db
+desktop.ini
+.DS_Store
+*.bak*
+.vscode/
+.idea/
+*.tmp

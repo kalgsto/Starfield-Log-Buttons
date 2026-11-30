@@ -1,13 +1,17 @@
 {
     "name": "starfield-log-buttons",
     "displayName": "Starfield Log Buttons",
-    "version": "1.1.1",
+    "version": "1.2.0",
     "publisher": "fearthereaper",
     "description": "Portable Papyrus log filters for Starfield with auto-scrolling status-bar buttons, Live/Pause controls, and timestamp navigation.",
     "license": "MIT",
     "repository": {
         "type": "git",
-        "url": "https://github.com/kalgsto/Starfield-Log-Buttons"
+        "url": "https://github.com/kalgsto/Starfield-Log-Buttons.git"
+    },
+    "homepage": "https://github.com/kalgsto/Starfield-Log-Buttons#readme",
+    "bugs": {
+        "url": "https://github.com/kalgsto/Starfield-Log-Buttons/issues"
     },
     "categories": [
         "Other"
@@ -25,10 +29,8 @@
         "vscode": "^1.80.0"
     },
     "scripts": {
-        "package": "vsce package",
-        "release:patch": "npm version patch --no-git-tag-version && vsce package --no-git-tag-version",
-        "release:minor": "npm version minor --no-git-tag-version && vsce package --no-git-tag-version",
-        "release:major": "npm version major --no-git-tag-version && vsce package --no-git-tag-version"
+        "test": "node --test test/*.test.js",
+        "package": "npx @vscode/vsce package --no-dependencies"
     },
     "activationEvents": [
         "onStartupFinished"
